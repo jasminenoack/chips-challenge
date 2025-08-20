@@ -1,3 +1,4 @@
 chip_demo*
 *.cpython
 *.pyc
+/videos
