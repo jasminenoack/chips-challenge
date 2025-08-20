@@ -137,10 +137,42 @@ class BrowserBackend:
         # For now, we assume level 1.
         return self.state()
 
-    def step(self, move: Move) -> GameState:
-        self._page.keyboard.press(_KEY_FOR[move])
-        # tiny delay so the game processes the input; tune down if you need faster loops
-        self._page.wait_for_timeout(200)
+    def _peek(self) -> dict:
+        return self._page.evaluate("() => (window.__chipPeek && window.__chipPeek()) || {}")
+
+    def step(
+        self,
+        move: Move,
+        press_delay_ms: int = 10,
+        max_wait_ms: int = 250,  # ~0.25s cap; tweak if needed
+        poll_ms: int = 15,  # ~60fps polling
+        allow_noop: bool = True,  # True = don't error if nothing changes
+    ) -> GameState:
+        before = self._peek()
+        b_tick = int(before.get("tick") or 0)
+        b_pos = tuple(before["chip"]) if isinstance(before.get("chip"), list) else None
+        b_done = bool(before.get("done"))
+
+        # Send one move (keydown+keyup)
+        self._page.keyboard.press(_KEY_FOR[move], delay=press_delay_ms)
+
+        # Poll for change: tick OR position OR done
+        elapsed = 0
+        while elapsed < max_wait_ms:
+            s = self._peek()
+            if s:
+                t = int(s.get("tick") or 0)
+                pos = tuple(s["chip"]) if isinstance(s.get("chip"), list) else None
+                done = bool(s.get("done"))
+                if t > b_tick or (pos and b_pos and pos != b_pos) or (done and not b_done):
+                    break
+            self._page.wait_for_timeout(poll_ms)
+            elapsed += poll_ms
+
+        # If you want to be strict about blocked moves, flip allow_noop=False
+        if elapsed >= max_wait_ms and not allow_noop:
+            raise TimeoutError("Move did not advance within max_wait_ms")
+
         return self.state()
 
     def state(self) -> GameState:

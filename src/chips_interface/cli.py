@@ -53,6 +53,7 @@ def main(argv=None) -> int:
     driver = ChipDriver(backend)
     try:
         state = driver.load(args.pack, args.level)
+        sleep(0.25)
         print("Loaded:", state)
 
         # Simple demo moves
